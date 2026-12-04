@@ -12,7 +12,7 @@ Start Docker Desktop and run this from the repo folder.
 docker compose -f compose.dbt-dev.yml run --rm dbt build
 ```
 
-Expected output is `PASS=35` and 10 rows in `gold.fact_game_activity`. The Docker image uses the dbt and PostgreSQL adapter versions from the course. [dbt practical](https://github.com/DataSystemsGroupUT/data_engineering_2026/tree/main/04_dbt)
+Expected output is `PASS=35` and 10 rows in `gold.fact_game_activity`.
 
 ## Run dbt with full data
 
