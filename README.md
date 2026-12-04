@@ -16,9 +16,9 @@ Expected output is `PASS=35` and 10 rows in `gold.fact_game_activity`.
 
 ## Full-data setup: file ingestion
 
-Start Docker Desktop and run these commands from the repository root. This setup uses a separate, persistent warehouse; keep it separate from `compose.dbt-dev.yml`.
+Start Docker Desktop and run these commands from the repository root.
 
-1. Create the input folder, then place `Valve_Player_Data.csv` from the linked Kaggle dataset inside it:
+1. Create the input folder, then place `Valve_Player_Data.csv` from the linked [Kaggle dataset](https://www.kaggle.com/datasets/jackogozaly/steam-player-data) inside it:
 
    ```sh
    mkdir -p data/raw
@@ -36,8 +36,6 @@ Start Docker Desktop and run these commands from the repository root. This setup
    ```sh
    docker compose -f compose.pipeline.yml run --build --rm ingest steamspy /data/raw/steamspy-initial
    ```
-
-   This creates the batch on first use and saves bulk data, game details and the UTC timestamp under `data/raw/steamspy-initial`. Repeat the command to resume or replay it; use a new directory for a fresh collection on a subsequent day.
 
 4. Build, test and check the warehouse:
 
@@ -85,14 +83,11 @@ docker compose -f compose.pipeline.yml -f compose.airflow.yml exec airflow airfl
 
 `steamspy-initial` replays the saved batch, or collects it if absent. For a fresh collection on a subsequent day, use `batch_name=auto` in the UI to create a batch per run that remains stable across retries.
 
-[DAG source](airflow/dags/steam_warehouse_pipeline.py) · [Graph and verified run](docs/airflow-dag.md)
+[DAG source](airflow/dags/steam_warehouse_pipeline.py) · [Graph](docs/airflow-dag.md)
 
-```mermaid
-flowchart LR
-    A[ensure_bronze] --> B[load_historical] --> C[collect_metadata] --> D[dbt_build] --> E[validate_results]
-```
+![graph](docs/dag_flow.png)
 
-The schedule is **manual**, with catchup disabled, one active run and two task retries one minute apart. Run only one pipeline at a time; do not run standalone ingestion or dbt commands during an Airflow run.
+The schedule is **manual**, with catchup disabled, one active run and two task retries one minute apart.
 
 View task logs in the UI, or check runs and import errors:
 
@@ -179,12 +174,3 @@ Pearson correlation between the latest USD price and the historical mean monthly
 | Cookie Clicker | 1 | 76.56% |
 | tModLoader | 17 | 71.66% |
 | Black Desert | 53 | 69.10% |
-
-## Check the ingestion loaders
-
-Use the isolated test project below: the tests clear its bronze tables, and the final command removes only its containers and volume.
-
-```sh
-docker compose -p steam-ingestion-check -f compose.pipeline.yml run --build --rm -e PYTHONPATH=/app -v "$PWD/tests:/tests:ro" --entrypoint python ingest -m unittest discover -s /tests -p 'test_*.py'
-docker compose -p steam-ingestion-check -f compose.pipeline.yml down -v
-```
