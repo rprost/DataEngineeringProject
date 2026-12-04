@@ -14,6 +14,101 @@ docker compose -f compose.dbt-dev.yml run --rm dbt build
 
 Expected output is `PASS=35` and 10 rows in `gold.fact_game_activity`.
 
+## Full-data setup: file ingestion
+
+Start Docker Desktop and run these commands from the repository root. This setup uses a separate, persistent warehouse; keep it separate from `compose.dbt-dev.yml`.
+
+1. Create the input folder, then place `Valve_Player_Data.csv` from the linked Kaggle dataset inside it:
+
+   ```sh
+   mkdir -p data/raw
+   ```
+
+2. Start PostgreSQL and load the CSV:
+
+   ```sh
+   docker compose -f compose.pipeline.yml up -d warehouse
+   docker compose -f compose.pipeline.yml run --build --rm ingest historical /data/raw/Valve_Player_Data.csv
+   ```
+
+3. Collect and load SteamSpy metadata:
+
+   ```sh
+   docker compose -f compose.pipeline.yml run --build --rm ingest steamspy /data/raw/steamspy-initial
+   ```
+
+   This creates the batch on first use and saves bulk data, game details and the UTC timestamp under `data/raw/steamspy-initial`. Repeat the command to resume or replay it; use a new directory for a fresh collection on a subsequent day.
+
+4. Build, test and check the warehouse:
+
+   ```sh
+   docker compose -f compose.pipeline.yml run --build --rm dbt build
+   docker compose -f compose.pipeline.yml exec -T warehouse psql -U steam -d steam -c "SELECT COUNT(*) FROM gold.fact_game_activity;"
+   ```
+
+   Expected: `PASS=35` (including 26 tests) and **5,271 fact rows** for the full historical dataset.
+
+The CSV loader maps headers by name; each file loads transactionally and existing keys are skipped. The collector respects API rate limits, retries temporary failures and reuses saved responses on retries.
+
+To load an existing JSON batch instead of collecting one, replace the timestamp placeholder with its original UTC collection time:
+
+```sh
+docker compose -f compose.pipeline.yml run --build --rm ingest metadata /data/raw/steamspy.json --collected-at '<original UTC timestamp>'
+```
+
+Run the analytical queries:
+
+```sh
+docker compose -f compose.pipeline.yml exec -T warehouse psql -U steam -d steam -v ON_ERROR_STOP=1 < sql/example_queries.sql
+```
+
+Stop the warehouse while retaining its data (`down -v` deletes the volume):
+
+```sh
+docker compose -f compose.pipeline.yml stop
+```
+
+## Run the Airflow pipeline
+
+Airflow 3.1.8 uses LocalExecutor and a separate metadata database for this local setup. After placing the CSV as above, start Airflow; rebuild with the same command after changing ingestion code or dbt models.
+
+```sh
+docker compose -f compose.pipeline.yml -f compose.airflow.yml up -d --build airflow
+```
+
+Open <http://localhost:8080> and log in with **admin / admin**, configured in [airflow/passwords.json](airflow/passwords.json). Wait for `steam_warehouse_pipeline` to appear, then unpause and trigger it:
+
+```sh
+docker compose -f compose.pipeline.yml -f compose.airflow.yml exec airflow airflow dags unpause steam_warehouse_pipeline
+docker compose -f compose.pipeline.yml -f compose.airflow.yml exec airflow airflow dags trigger steam_warehouse_pipeline --conf '{"batch_name":"steamspy-initial"}'
+```
+
+`steamspy-initial` replays the saved batch, or collects it if absent. For a fresh collection on a subsequent day, use `batch_name=auto` in the UI to create a batch per run that remains stable across retries.
+
+[DAG source](airflow/dags/steam_warehouse_pipeline.py) · [Graph and verified run](docs/airflow-dag.md)
+
+```mermaid
+flowchart LR
+    A[ensure_bronze] --> B[load_historical] --> C[collect_metadata] --> D[dbt_build] --> E[validate_results]
+```
+
+The schedule is **manual**, with catchup disabled, one active run and two task retries one minute apart. Run only one pipeline at a time; do not run standalone ingestion or dbt commands during an Airflow run.
+
+View task logs in the UI, or check runs and import errors:
+
+```sh
+docker compose -f compose.pipeline.yml -f compose.airflow.yml exec airflow airflow dags list-runs steam_warehouse_pipeline
+docker compose -f compose.pipeline.yml -f compose.airflow.yml exec airflow airflow dags list-import-errors
+```
+
+Verified run `verification_saved_batch`: all five tasks succeeded, all 26 dbt tests passed, and the final table contained 5,271 game-months.
+
+Stop Airflow and its metadata database while retaining their data:
+
+```sh
+docker compose -f compose.pipeline.yml -f compose.airflow.yml stop airflow airflow-db
+```
+
 ## Run dbt with full data
 
 Create the two bronze tables before loading the full data. [sql/bronze.sql](sql/bronze.sql)
@@ -84,3 +179,12 @@ Pearson correlation between the latest USD price and the historical mean monthly
 | Cookie Clicker | 1 | 76.56% |
 | tModLoader | 17 | 71.66% |
 | Black Desert | 53 | 69.10% |
+
+## Check the ingestion loaders
+
+Use the isolated test project below: the tests clear its bronze tables, and the final command removes only its containers and volume.
+
+```sh
+docker compose -p steam-ingestion-check -f compose.pipeline.yml run --build --rm -e PYTHONPATH=/app -v "$PWD/tests:/tests:ro" --entrypoint python ingest -m unittest discover -s /tests -p 'test_*.py'
+docker compose -p steam-ingestion-check -f compose.pipeline.yml down -v
+```

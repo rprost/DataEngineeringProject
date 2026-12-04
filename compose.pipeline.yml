@@ -1,0 +1,51 @@
+name: steam-pipeline
+
+x-warehouse-env: &warehouse-env
+  WAREHOUSE_HOST: warehouse
+  WAREHOUSE_DB: steam
+  WAREHOUSE_USER: steam
+  WAREHOUSE_PASSWORD: steam_dev
+
+services:
+  warehouse:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: steam
+      POSTGRES_USER: steam
+      POSTGRES_PASSWORD: steam_dev
+    volumes:
+      - warehouse_data:/var/lib/postgresql/data
+      - ./sql/bronze.sql:/docker-entrypoint-initdb.d/00-bronze.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "steam", "-d", "steam"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  ingest:
+    build:
+      context: .
+      dockerfile: ingestion/Dockerfile
+    environment: *warehouse-env
+    volumes:
+      - ./data:/data:ro
+      - ./data/raw:/data/raw
+    depends_on:
+      warehouse:
+        condition: service_healthy
+
+  dbt:
+    build: ./dbt
+    working_dir: /dbt
+    environment:
+      <<: *warehouse-env
+      DBT_PROFILES_DIR: /dbt
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    volumes:
+      - ./dbt:/dbt
+    depends_on:
+      warehouse:
+        condition: service_healthy
+
+volumes:
+  warehouse_data:
