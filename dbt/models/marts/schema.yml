@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: "Calendar months covered by historical player activity."
+    columns:
+      - name: date_key
+        data_tests: [not_null, unique]
+  - name: dim_genre
+    description: "Primary genres with one label per genre and an Unknown row."
+    columns:
+      - name: genre_key
+        data_tests: [not_null, unique]
+  - name: dim_game
+    description: "SCD Type 2 versions of game name, release date and USD price."
+    columns:
+      - name: game_key
+        data_tests: [not_null, unique]
+  - name: dim_developer
+    description: "SCD Type 2 versions of developer and publisher labels."
+    columns:
+      - name: developer_key
+        data_tests: [not_null, unique]
+  - name: fact_game_activity
+    description: "One row per Steam app per month. Historical rows use the first collected metadata."
+    columns:
+      - name: game_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_game')
+              field: game_key
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: genre_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_genre')
+              field: genre_key
+      - name: developer_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_developer')
+              field: developer_key

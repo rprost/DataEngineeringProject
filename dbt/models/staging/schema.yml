@@ -1,0 +1,28 @@
+version: 2
+
+sources:
+  - name: bronze
+    tables:
+      - name: historical_players
+        description: "Raw rows from the historical Steam player CSV."
+      - name: steam_metadata
+        description: "Observed Steam metadata by app ID and collection time."
+
+models:
+  - name: stg_historical_players
+    description: "Monthly Steam player counts with the app ID extracted from the source URL."
+    columns:
+      - name: appid
+        data_tests:
+          - not_null
+      - name: month_start
+        data_tests:
+          - not_null
+      - name: avg_players
+        data_tests:
+          - not_null
+      - name: peak_players
+        data_tests:
+          - not_null
+  - name: stg_steam_metadata
+    description: "Steam metadata with clean labels, UTC timestamps and USD prices."

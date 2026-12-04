@@ -1,0 +1,35 @@
+name: steam-dbt-dev
+
+services:
+  warehouse:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: steam
+      POSTGRES_USER: steam
+      POSTGRES_PASSWORD: steam_dev
+    volumes:
+      - ./sql/bronze.sql:/docker-entrypoint-initdb.d/00-bronze.sql:ro
+      - ./sql/load_dev_sample.sql:/docker-entrypoint-initdb.d/01-load-sample.sql:ro
+      - ./data/historical_sample.csv:/tmp/steam-historical-sample.csv:ro
+      - ./data/metadata_sample.csv:/tmp/steam-metadata-sample.csv:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "steam", "-d", "steam"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  dbt:
+    build: ./dbt
+    working_dir: /dbt
+    environment:
+      WAREHOUSE_HOST: warehouse
+      WAREHOUSE_DB: steam
+      WAREHOUSE_USER: steam
+      WAREHOUSE_PASSWORD: steam_dev
+      DBT_PROFILES_DIR: /dbt
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    volumes:
+      - ./dbt:/dbt
+    depends_on:
+      warehouse:
+        condition: service_healthy

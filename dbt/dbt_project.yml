@@ -1,0 +1,21 @@
+name: steam_warehouse
+version: "1.0.0"
+profile: steam_warehouse
+
+model-paths: ["models"]
+
+models:
+  steam_warehouse:
+    staging:
+      +schema: silver
+      +materialized: table
+    intermediate:
+      +schema: silver
+      +materialized: view
+    marts:
+      +schema: gold
+      +materialized: table
+
+seeds:
+  steam_warehouse:
+    +schema: silver
